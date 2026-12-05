@@ -207,6 +207,7 @@ class SourcesViewModel(app: Application) : AndroidViewModel(app) {
 
             _ui.value = _ui.value.copy(syncMessage = "Loading channels…")
             val now = System.currentTimeMillis()
+            var importNotice: String? = null
             // Load live channels first and get the user watching straight away. Movies, series and
             // the guide are what make a big provider take minutes — they load in the background so
             // "loading channels" is a few seconds, not a twenty-minute blank screen.
@@ -220,10 +221,14 @@ class SourcesViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 is CatalogRepository.SyncResult.Success -> {
+                    importNotice = m3uImportSummary(saved, result)
                     _ui.value = _ui.value.copy(
                         syncing = false,
-                        syncMessage = "Loaded ${result.channelCount} channels. The guide is " +
-                            "loading in the background; Movies and Shows load when you open them.",
+                        syncMessage = listOfNotNull(
+                            importNotice,
+                            "Loaded ${result.channelCount} channels. The guide is loading in the background; " +
+                                "Movies and Shows load when you open them.",
+                        ).joinToString("\n"),
                     )
                     onDone(true)
                 }
@@ -235,15 +240,16 @@ class SourcesViewModel(app: Application) : AndroidViewModel(app) {
                 val summary = StatusBus.during("Building the TV guide…") {
                     graph.epgRepository.syncAll(now)
                 }
-                _ui.value = _ui.value.copy(
-                    syncMessage = when {
+                val guideMessage = when {
                         summary.channelsMatched > 0 ->
                             "Guide ready — matched ${summary.channelsMatched} of " +
                                 "${summary.channelsTotal} channels."
                         else ->
                             "Channels ready. No guide data matched yet — add a free guide " +
                                 "under Guide settings."
-                    },
+                    }
+                _ui.value = _ui.value.copy(
+                    syncMessage = listOfNotNull(importNotice, guideMessage).joinToString("\n"),
                 )
                 // Book any new series-link airings the fresh guide just revealed.
                 runCatching { graph.recordingEngine.rescanSeriesRules() }
@@ -271,25 +277,59 @@ class SourcesViewModel(app: Application) : AndroidViewModel(app) {
             val now = System.currentTimeMillis()
             var channels = 0
             var problems = 0
+            var m3uSourcesSynced = 0
+            var m3uChannels = 0
+            var m3uSkipped = 0
+            var m3uHttpStreams = 0
             for (source in graph.sourceRepository.enabled()) {
                 when (val result = graph.catalogRepository.sync(source, now)) {
-                    is CatalogRepository.SyncResult.Success -> channels += result.channelCount
+                    is CatalogRepository.SyncResult.Success -> {
+                        channels += result.channelCount
+                        if (source.kind == SourceKind.M3U && result.channelCount > 0) {
+                            m3uSourcesSynced++
+                            m3uChannels += result.channelCount
+                            m3uSkipped += result.skippedEntryCount
+                            m3uHttpStreams += result.httpStreamCount
+                        }
+                    }
                     is CatalogRepository.SyncResult.Failed -> problems++
                 }
             }
             val summary = graph.epgRepository.syncAll(now, force = true)
             problems += summary.feedsFailed
             runCatching { graph.recordingEngine.rescanSeriesRules() }
+            val refreshMessage = if (problems == 0) {
+                "Refreshed $channels channels, guide matched " +
+                    "${summary.channelsMatched} of ${summary.channelsTotal}."
+            } else {
+                "Refreshed $channels channels, $problems problem(s) — see Guide settings."
+            }
+            val importNotice = if (m3uSourcesSynced > 0) {
+                getApplication<Application>().getString(
+                    R.string.m3u_import_summary,
+                    m3uChannels,
+                    m3uSkipped,
+                    m3uHttpStreams,
+                )
+            } else null
             _ui.value = _ui.value.copy(
                 syncing = false,
-                syncMessage = if (problems == 0) {
-                    "Refreshed $channels channels, guide matched " +
-                        "${summary.channelsMatched} of ${summary.channelsTotal}."
-                } else {
-                    "Refreshed $channels channels, $problems problem(s) — see Guide settings."
-                },
+                syncMessage = listOfNotNull(refreshMessage, importNotice).joinToString("\n"),
             )
         }
+    }
+
+    private fun m3uImportSummary(
+        source: Source,
+        result: CatalogRepository.SyncResult.Success,
+    ): String? {
+        if (source.kind != SourceKind.M3U || result.channelCount == 0) return null
+        return getApplication<Application>().getString(
+            R.string.m3u_import_summary,
+            result.channelCount,
+            result.skippedEntryCount,
+            result.httpStreamCount,
+        )
     }
 
     fun blankDraft() = Source(name = "", kind = SourceKind.XTREAM, url = "")

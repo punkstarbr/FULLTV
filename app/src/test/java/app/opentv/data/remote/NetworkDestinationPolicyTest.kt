@@ -120,6 +120,41 @@ class NetworkDestinationPolicyTest {
     }
 
     @Test
+    fun cleartextIsAllowedOnlyForExplicitM3uMediaScopeAndPublicAddresses() {
+        val media = NetworkDestinationPolicy.mediaScopeFor("http://8.8.8.8/live.ts")
+
+        assertThat(media).isNotNull()
+        assertThat(media!!.allowHttpM3uStreams).isTrue()
+        assertThat(NetworkDestinationPolicy.isAllowedMediaRequest("http://8.8.8.8/live.ts", media)).isTrue()
+        assertThat(NetworkDestinationPolicy.isAllowedMediaRequest("http://8.8.8.8/live.ts", null)).isFalse()
+        assertThat(NetworkDestinationPolicy.scopeFor("http://8.8.8.8/live.ts")).isNull()
+
+        val privateMedia = NetworkDestinationPolicy.mediaScopeFor("http://192.168.1.20/live.ts")
+        assertThat(
+            NetworkDestinationPolicy.isAllowedMediaRequest("http://192.168.1.20/live.ts", privateMedia),
+        ).isFalse()
+        val metadataMedia = NetworkDestinationPolicy.mediaScopeFor("http://169.254.169.254/latest/meta-data")
+        assertThat(
+            NetworkDestinationPolicy.isAllowedMediaRequest(
+                "http://169.254.169.254/latest/meta-data",
+                metadataMedia,
+            ),
+        ).isFalse()
+    }
+
+    @Test
+    fun m3uHttpsStreamCannotDowngradeToHttpEvenWhenPublicRedirectsAreEnabled() {
+        val scope = NetworkDestinationPolicy.mediaScopeFor(
+            "https://8.8.8.8/live.m3u8",
+            allowPublicCrossOriginRedirects = true,
+        )
+
+        assertThat(NetworkDestinationPolicy.isAllowedMediaRequest("https://8.8.8.8/live.m3u8", scope)).isTrue()
+        assertThat(NetworkDestinationPolicy.isAllowedMediaRequest("http://8.8.8.8/live.ts", scope)).isFalse()
+        assertThat(NetworkDestinationPolicy.isAllowedMediaRequest("http://1.1.1.1/live.ts", scope)).isFalse()
+    }
+
+    @Test
     fun trustedOriginA_cannot_be_a_redirect_target_of_operationB() {
         val configuredA = "https://192.168.51.2:47531/private.m3u"
         assertThat(NetworkDestinationPolicy.registerTrustedOrigin(configuredA)).isTrue()

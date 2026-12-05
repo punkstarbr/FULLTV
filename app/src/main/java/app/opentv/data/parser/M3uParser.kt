@@ -12,9 +12,9 @@ import java.io.InputStream
 import java.net.URI
 
 /**
- * Streaming M3U/M3U8 parser with byte, line, channel and URL quotas. Only HTTPS stream, guide and
- * logo URLs are accepted; local/file/custom schemes and URL userinfo cannot turn a playlist into
- * a local-file reader or hide credentials in URI authority fields.
+ * Streaming M3U/M3U8 parser with byte, line, channel and URL quotas. HTTP(S) stream URLs are
+ * accepted; guide and logo URLs remain HTTPS-only. Local/file/custom schemes and URL userinfo
+ * cannot turn a playlist into a local-file reader or hide credentials in URI authority fields.
  */
 object M3uParser {
 
@@ -27,6 +27,8 @@ object M3uParser {
         /** All bounded, unique HTTPS guide URLs declared by the playlist, in order. */
         val declaredEpgUrls: List<String> = emptyList(),
         val skippedEntries: Int = 0,
+        /** Unique imported stream entries using cleartext HTTP; playback will display a warning. */
+        val httpStreamCount: Int = 0,
     )
 
     fun parse(input: InputStream, sourceId: Long): Result =
@@ -46,6 +48,7 @@ object M3uParser {
         var declaredEpgUrl: String? = null
         val declaredEpgUrls = LinkedHashSet<String>()
         var skipped = 0
+        var httpStreamCount = 0
         var pendingName: String? = null
         var pendingAttributes: Map<String, String> = emptyMap()
         var pendingNumber: Int? = null
@@ -75,7 +78,7 @@ object M3uParser {
                 line.startsWith("#") -> Unit // Keep a pending EXTINF across directives such as #EXTVLCOPT.
                 else -> {
                     val name = pendingName
-                    if (name.isNullOrBlank() || !isSafeHttpsUrl(line, MAX_STREAM_URL_CHARS)) {
+                    if (name.isNullOrBlank() || !isSafeStreamUrl(line, MAX_STREAM_URL_CHARS)) {
                         skipped++
                     } else {
                         if (channels.size >= MAX_CHANNELS) {
@@ -91,6 +94,7 @@ object M3uParser {
                             ?.let { "tvg:$it:${stableHash(line)}" }
                             ?: "url:${stableHash(line)}"
                         if (seenStreamIds.add(streamId)) {
+                            if (isHttpStreamUrl(line)) httpStreamCount++
                             channels += Channel(
                                 sourceId = sourceId,
                                 streamId = streamId,
@@ -113,7 +117,7 @@ object M3uParser {
             }
         }
 
-        return Result(channels, declaredEpgUrl, declaredEpgUrls.toList(), skipped)
+        return Result(channels, declaredEpgUrl, declaredEpgUrls.toList(), skipped, httpStreamCount)
     }
 
     /** The display name follows the last comma, falling back to tvg-name when it is empty. */
@@ -142,6 +146,18 @@ object M3uParser {
         return uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() &&
             uri.rawUserInfo == null && uri.rawFragment == null
     }
+
+    private fun isSafeStreamUrl(raw: String, maxLength: Int): Boolean {
+        if (raw.length !in 9..maxLength || raw.any { it.code <= 0x20 || it.code == 0x7f }) return false
+        val uri = runCatching { URI(raw) }.getOrNull() ?: return false
+        val supportedScheme = uri.scheme.equals("https", ignoreCase = true) ||
+            uri.scheme.equals("http", ignoreCase = true)
+        return supportedScheme && !uri.host.isNullOrBlank() && uri.rawUserInfo == null &&
+            uri.rawFragment == null && uri.port != 0 && uri.port <= 65_535
+    }
+
+    private fun isHttpStreamUrl(raw: String): Boolean =
+        runCatching { URI(raw).scheme.equals("http", ignoreCase = true) }.getOrDefault(false)
 
     /** readLine() can allocate an attacker-sized String before the parser gets a chance to check it. */
     private fun readLineLimited(reader: BufferedReader): String? {

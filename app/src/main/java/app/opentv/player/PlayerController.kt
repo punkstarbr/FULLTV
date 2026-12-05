@@ -28,6 +28,7 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import app.opentv.R
 import app.opentv.core.SafeNetworkDiagnostics
+import app.opentv.data.remote.NetworkDestinationPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -124,6 +125,8 @@ class PlayerController(
         /** Live streams are never resumed; VOD is. */
         val startPositionMillis: Long = 0L,
         val isLive: Boolean = true,
+        /** Cleartext HTTP is allowed only for a URL imported from an M3U source. */
+        val allowCleartextM3uStream: Boolean = false,
     )
 
     private val _state = MutableStateFlow<State>(State.Idle)
@@ -358,7 +361,7 @@ class PlayerController(
 
     private fun prepareRequest(request: Request, generation: Long) {
         if (tuneGeneration != generation || current != request) return
-        val mediaUrlAllowed = isSafeMediaUrl(request.url)
+        val mediaUrlAllowed = isSafeMediaUrl(request.url, request.allowCleartextM3uStream)
         val userAgentAllowed = isSafeUserAgent(request.userAgent)
         if (!mediaUrlAllowed || !userAgentAllowed) {
             SafeNetworkDiagnostics.error(
@@ -376,7 +379,12 @@ class PlayerController(
             return
         }
 
-        httpFactory.setDefaultRequestProperties(mapOf("User-Agent" to request.userAgent))
+        httpFactory.setDefaultRequestProperties(
+            mapOf(
+                "User-Agent" to request.userAgent,
+                NetworkDestinationPolicy.M3U_HTTP_ALLOW_HEADER to request.allowCleartextM3uStream.toString(),
+            ),
+        )
         _state.value = State.Buffering(request.title)
         videoTrackPresent = false
         renderedVideoFrame = false
@@ -505,7 +513,7 @@ class PlayerController(
         current?.let { play(it, debounce = false) }
     }
 
-    private fun isSafeMediaUrl(raw: String): Boolean {
+    private fun isSafeMediaUrl(raw: String, allowCleartextM3uStream: Boolean): Boolean {
         if (raw.isBlank() || raw.length > MAX_MEDIA_URL_CHARS || raw.any { it.code <= 0x20 || it.code == 0x7f }) {
             return false
         }
@@ -513,6 +521,7 @@ class PlayerController(
         if (uri.userInfo != null || uri.fragment != null) return false
         return when (uri.scheme?.lowercase()) {
             "https" -> !uri.host.isNullOrBlank()
+            "http" -> allowCleartextM3uStream && !uri.host.isNullOrBlank()
             "smb" -> allowsSmb && !uri.host.isNullOrBlank()
             "ftp" -> allowsFtp && !uri.host.isNullOrBlank()
             "optvrec" -> allowsGrowingRecordings && !uri.host.isNullOrBlank()

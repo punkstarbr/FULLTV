@@ -81,6 +81,7 @@ import coil.compose.AsyncImage
 import app.opentv.R
 import app.opentv.core.ServiceLocator
 import app.opentv.data.model.Channel
+import app.opentv.data.model.SourceKind
 import app.opentv.data.model.shownName
 import app.opentv.player.PlayerController
 import app.opentv.player.YouTubeChannelUrl
@@ -604,6 +605,7 @@ private fun MosaicVideo(
                         title = channel.shownName,
                         userAgent = source?.userAgent ?: "OpenTV/0.1 (Android)",
                         isLive = true,
+                        allowCleartextM3uStream = source?.kind == SourceKind.M3U,
                     ),
                     debounce = false,
                 )

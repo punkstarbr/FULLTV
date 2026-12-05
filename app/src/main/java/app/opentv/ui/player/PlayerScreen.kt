@@ -118,6 +118,7 @@ import app.opentv.core.findActivity
 import app.opentv.core.requestIgnoreBatteryOptimizations
 import app.opentv.data.model.Channel
 import app.opentv.data.model.Programme
+import app.opentv.data.model.SourceKind
 import app.opentv.data.model.shownName
 import app.opentv.player.LiveAudioTap
 import app.opentv.player.LiveCaptionEngine
@@ -445,6 +446,7 @@ fun PlayerScreen(
                         title = channel.shownName,
                         userAgent = source?.userAgent ?: "OpenTV/0.1 (Android)",
                         isLive = true,
+                        allowCleartextM3uStream = source?.kind == SourceKind.M3U,
                     )
                 }
                 if (generation == selectionGeneration) controller.play(request, debounce = false)

@@ -97,6 +97,7 @@
     <string name="guide_loading_channels">Carregando os seus canais</string>
     <string name="guide_fetching_desc">Carregando a lista de canais e o guia do provedor. Na primeira vez, provedores com muitos canais podem levar alguns minutos.</string>
     <string name="guide_building_desc">Montando o guia com os canais salvos neste aparelho. Em provedores grandes, isso pode levar alguns instantes.</string>
+    <string name="m3u_import_summary">M3U: %1$d canais importados; %2$d entradas inválidas ignoradas. %3$d transmissões usam HTTP e não são criptografadas.</string>
     <string name="guide_no_favourites_title">Ainda sem favoritos</string>
     <string name="guide_no_favourites_desc">Pressione a estrela em qualquer canal para adicioná-lo aos favoritos.</string>
     <string name="guide_no_channels_title">Ainda sem canais</string>

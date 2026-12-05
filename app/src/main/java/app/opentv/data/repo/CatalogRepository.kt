@@ -155,6 +155,8 @@ class CatalogRepository(
             val channelCount: Int,
             val movieCount: Int,
             val seriesCount: Int,
+            val skippedEntryCount: Int = 0,
+            val httpStreamCount: Int = 0,
         ) : SyncResult
 
         data class Failed(
@@ -732,7 +734,8 @@ class CatalogRepository(
             when (result) {
                 is SyncResult.Success -> Log.i(
                     TAG,
-                    "event=catalogue_sync_complete kind=$kind result=success channels=${result.channelCount} duration_ms=$duration",
+                    "event=catalogue_sync_complete kind=$kind result=success channels=${result.channelCount} " +
+                        "skipped_entries=${result.skippedEntryCount} http_streams=${result.httpStreamCount} duration_ms=$duration",
                 )
                 is SyncResult.Failed -> Log.w(
                     TAG,
@@ -877,12 +880,9 @@ class CatalogRepository(
         }
 
         val trustedOrigin = NetworkDestinationPolicy.originOf(playlistUrl)
-        val mediaUrls = buildList {
-            downloaded.channels.forEach { channel ->
-                add(channel.streamUrl)
-                channel.logoUrl?.let(::add)
-            }
-        }
+        // Stream origins are validated at playback time, not during import. Resolving hundreds or
+        // thousands of playlist hosts here made valid channels disappear behind the 128-origin cap.
+        val logoUrls = downloaded.channels.mapNotNull { it.logoUrl }
         // GitHub's browser-facing /raw and /blob guide links are converted to direct raw HTTPS
         // URLs; arbitrary cross-origin redirects remain blocked by the shared network policy.
         val declaredGuideUrls = (downloaded.declaredEpgUrls + listOfNotNull(downloaded.declaredEpgUrl))
@@ -892,15 +892,13 @@ class CatalogRepository(
             .toList()
         val allowedOrigins = M3uOriginPolicy.selectAllowedOrigins(
             trustedOrigin = trustedOrigin,
-            mediaUrls = mediaUrls,
+            mediaUrls = logoUrls,
             guideUrls = declaredGuideUrls,
             isAllowedHttpsOrigin = { origin ->
                 NetworkDestinationPolicy.isAllowedHttps(origin, trustedOriginUrl = playlistUrl)
             },
         )
-        val safeChannels = downloaded.channels.mapNotNull { channel ->
-            val streamOrigin = NetworkDestinationPolicy.originOf(channel.streamUrl) ?: return@mapNotNull null
-            if (streamOrigin !in allowedOrigins) return@mapNotNull null
+        val safeChannels = downloaded.channels.map { channel ->
             val logo = channel.logoUrl?.takeIf { logoUrl ->
                 NetworkDestinationPolicy.originOf(logoUrl) in allowedOrigins
             }
@@ -957,7 +955,9 @@ class CatalogRepository(
             channels = expandedChannels,
             declaredEpgUrl = safeGuideUrls.firstOrNull(),
             declaredEpgUrls = safeGuideUrls,
-            skippedEntries = downloaded.skippedEntries + (downloaded.channels.size - safeChannels.size) + youtubeSearchEntries,
+            // Only malformed/unsafe stream entries are counted as skipped; YouTube search entries
+            // are transformed to playable channel URLs rather than discarded.
+            skippedEntries = downloaded.skippedEntries,
         )
 
         if (parsed.channels.isEmpty()) {
@@ -1014,7 +1014,13 @@ class CatalogRepository(
         )
 
         sourceDao.markCatalogSynced(source.id, nowUtcMillis)
-        return SyncResult.Success(parsed.channels.size, 0, 0)
+        return SyncResult.Success(
+            channelCount = parsed.channels.size,
+            movieCount = 0,
+            seriesCount = 0,
+            skippedEntryCount = parsed.skippedEntries,
+            httpStreamCount = parsed.httpStreamCount,
+        )
     }
 
     /** Import the first five results which yt-dlp confirms are live right now. */

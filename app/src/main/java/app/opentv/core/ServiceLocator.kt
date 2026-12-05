@@ -76,8 +76,18 @@ object ServiceLocator {
         val streamingHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .dns(PinnedPublicDns())
-                .addInterceptor(SafeNetworkRequestInterceptor(allowPublicCrossOriginRedirects = true))
-                .addNetworkInterceptor(SafeNetworkRedirectInterceptor(allowPublicCrossOriginRedirects = true))
+                .addInterceptor(
+                    SafeNetworkRequestInterceptor(
+                        allowPublicCrossOriginRedirects = true,
+                        allowM3uHttpStreams = true,
+                    ),
+                )
+                .addNetworkInterceptor(
+                    SafeNetworkRedirectInterceptor(
+                        allowPublicCrossOriginRedirects = true,
+                        allowM3uHttpStreams = true,
+                    ),
+                )
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .callTimeout(0, TimeUnit.MILLISECONDS)
                 .readTimeout(30, TimeUnit.SECONDS)

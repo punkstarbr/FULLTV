@@ -104,6 +104,7 @@
     <string name="guide_loading_channels">Loading your channels</string>
     <string name="guide_fetching_desc">Fetching the channel list and guide from your provider. A large provider can take a couple of minutes the first time.</string>
     <string name="guide_building_desc">Building your guide from the channels saved on this device. On a big provider this takes a moment — it\'ll appear shortly.</string>
+    <string name="m3u_import_summary">M3U: %1$d channels imported; %2$d invalid entries skipped. %3$d streams use HTTP and are not encrypted.</string>
     <string name="guide_no_favourites_title">No favourites yet</string>
     <string name="guide_no_favourites_desc">Press the star on any channel and it lands here.</string>
     <string name="guide_no_channels_title">No channels yet</string>

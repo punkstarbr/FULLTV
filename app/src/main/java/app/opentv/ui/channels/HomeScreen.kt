@@ -101,6 +101,7 @@ import app.opentv.core.findActivity
 import app.opentv.core.requestIgnoreBatteryOptimizations
 import app.opentv.data.model.Channel
 import app.opentv.data.model.Source
+import app.opentv.data.model.SourceKind
 import app.opentv.data.model.Programme
 import app.opentv.data.model.Reminder
 import app.opentv.data.model.shownName
@@ -447,6 +448,7 @@ fun HomeScreen(
                     title = channel.shownName,
                     userAgent = source?.userAgent ?: "OpenTV/0.1 (Android)",
                     isLive = true,
+                    allowCleartextM3uStream = source?.kind == SourceKind.M3U,
                 ),
                 debounce = true,
             )

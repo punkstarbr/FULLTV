@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
  * replaced by an arbitrary system-DNS lookup after validation expires.
  */
 object NetworkDestinationPolicy {
+    const val M3U_HTTP_ALLOW_HEADER = "X-OpenTV-Allow-M3U-Http"
     private const val CACHE_TTL_MILLIS = 60_000L
     private const val MAX_CACHE_ENTRIES = 512
     private const val MAX_TRUSTED_ORIGINS = 512
@@ -45,6 +46,7 @@ object NetworkDestinationPolicy {
         val initialOrigin: String,
         val trustedOrigin: String?,
         val allowPublicCrossOriginRedirects: Boolean = false,
+        val allowHttpM3uStreams: Boolean = false,
     )
 
     fun hostOf(raw: String): String? = runCatching { URI(raw).host }
@@ -64,6 +66,22 @@ object NetworkDestinationPolicy {
         return "https://$authorityHost:$port"
     }
 
+    /** Canonical HTTP(S) origin for user-provided media only; control-plane requests still use [originOf]. */
+    fun mediaOriginOf(raw: String): String? {
+        if (raw.length !in 9..16_384 || raw.any { it.code <= 0x20 || it.code == 0x7f }) return null
+        val uri = runCatching { URI(raw) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if ((scheme != "https" && scheme != "http") || uri.rawUserInfo != null || uri.rawFragment != null) {
+            return null
+        }
+        val host = normalizeHost(uri.host) ?: return null
+        if (uri.port == 0 || uri.port > 65_535) return null
+        val defaultPort = if (scheme == "https") 443 else 80
+        val port = if (uri.port == -1) defaultPort else uri.port
+        val authorityHost = if (host.contains(':')) "[$host]" else host
+        return "$scheme://$authorityHost:$port"
+    }
+
     /** Builds a request context. A private exception is valid only for the initial origin itself. */
     fun scopeFor(
         initialUrl: String,
@@ -74,6 +92,24 @@ object NetworkDestinationPolicy {
         val trustedOrigin = trustedOriginUrl?.let(::originOf) ?: if (trustedOriginUrl == null) null else return null
         if (trustedOrigin != null && trustedOrigin != initialOrigin) return null
         return RequestScope(initialOrigin, trustedOrigin, allowPublicCrossOriginRedirects)
+    }
+
+    /** Builds a media-only scope; cleartext requests never inherit the private-origin exception. */
+    fun mediaScopeFor(
+        initialUrl: String,
+        trustedOriginUrl: String? = null,
+        allowPublicCrossOriginRedirects: Boolean = false,
+    ): RequestScope? {
+        val initialOrigin = mediaOriginOf(initialUrl) ?: return null
+        val trustedOrigin = trustedOriginUrl?.let(::originOf)
+            ?: if (trustedOriginUrl == null) null else return null
+        if (trustedOrigin != null && trustedOrigin != initialOrigin) return null
+        return RequestScope(
+            initialOrigin = initialOrigin,
+            trustedOrigin = trustedOrigin,
+            allowPublicCrossOriginRedirects = allowPublicCrossOriginRedirects,
+            allowHttpM3uStreams = true,
+        )
     }
 
     /** Call only for an origin that the user explicitly configured or approved in the app. */
@@ -128,6 +164,30 @@ object NetworkDestinationPolicy {
         // Cross-origin redirects are never authorized by another user's configured private origin.
         // Media requests can follow public HTTPS CDNs without opening a path to private networks.
         return scope.allowPublicCrossOriginRedirects && isAllowedHttps(raw)
+    }
+
+    /** Validates an M3U media request. HTTP is permitted only inside an explicitly marked media scope. */
+    fun isAllowedMediaRequest(raw: String, scope: RequestScope?): Boolean {
+        val origin = mediaOriginOf(raw) ?: return false
+        val uri = runCatching { URI(raw) }.getOrNull() ?: return false
+        val host = hostOf(raw) ?: return false
+        return when (uri.scheme?.lowercase()) {
+            "https" -> when {
+                scope == null -> isAllowedHttps(raw)
+                origin == scope.initialOrigin -> isAllowedHttps(raw, scope.trustedOrigin)
+                scope.allowPublicCrossOriginRedirects -> isAllowedHttps(raw)
+                else -> false
+            }
+            "http" -> when {
+                scope?.allowHttpM3uStreams != true -> false
+                // Never follow a cleartext downgrade from a secure starting URL.
+                scope.initialOrigin.startsWith("https://") -> false
+                origin != scope.initialOrigin && !scope.allowPublicCrossOriginRedirects -> false
+                // Cleartext streams are never allowed to reach private or special-use networks.
+                else -> validatedAddresses(host, allowPrivate = false) != null
+            }
+            else -> false
+        }
     }
 
     /** A cross-origin redirect, when enabled, must resolve exclusively to public Internet IPs. */

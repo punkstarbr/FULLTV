@@ -20,6 +20,7 @@ import app.opentv.R
 import app.opentv.core.AppSettings
 import app.opentv.core.ServiceLocator
 import app.opentv.data.model.SourceKind
+import app.opentv.data.remote.NetworkDestinationPolicy
 import app.opentv.player.StreamlinkResolver
 import app.opentv.player.YouTubeChannelUrl
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -262,6 +263,10 @@ class RecordingService : Service() {
                     val request = Request.Builder()
                         .url(captureUrl)
                         .header("User-Agent", recording.userAgent)
+                        .header(
+                            NetworkDestinationPolicy.M3U_HTTP_ALLOW_HEADER,
+                            (source?.kind == SourceKind.M3U).toString(),
+                        )
                         .build()
                     val call = graph.streamingHttpClient.newCall(request)
                     captures[id]?.call = call

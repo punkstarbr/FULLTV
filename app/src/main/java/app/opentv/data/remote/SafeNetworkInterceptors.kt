@@ -22,27 +22,41 @@ class PinnedPublicDns : Dns {
 /** Runs before DNS/socket creation for each initial application request. */
 class SafeNetworkRequestInterceptor(
     private val allowPublicCrossOriginRedirects: Boolean = false,
+    private val allowM3uHttpStreams: Boolean = false,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
+        val rawUrl = request.url.toString()
+        val allowM3uHttp = allowM3uHttpStreams &&
+            request.header(NetworkDestinationPolicy.M3U_HTTP_ALLOW_HEADER).equals("true", ignoreCase = true)
         val scope = request.tag(NetworkDestinationPolicy.RequestScope::class.java)
-            ?: NetworkDestinationPolicy.scopeFor(
-                request.url.toString(),
-                request.url.toString().takeIf(NetworkDestinationPolicy::isTrustedOrigin),
-                allowPublicCrossOriginRedirects,
-            )
-        if (!NetworkDestinationPolicy.isAllowedHttpsRequest(request.url.toString(), scope)) {
+            ?: if (allowM3uHttp) {
+                NetworkDestinationPolicy.mediaScopeFor(
+                    rawUrl,
+                    rawUrl.takeIf(NetworkDestinationPolicy::isTrustedOrigin),
+                    allowPublicCrossOriginRedirects,
+                )
+            } else {
+                NetworkDestinationPolicy.scopeFor(
+                    rawUrl,
+                    rawUrl.takeIf(NetworkDestinationPolicy::isTrustedOrigin),
+                    allowPublicCrossOriginRedirects,
+                )
+            }
+        val allowed = if (scope?.allowHttpM3uStreams == true) {
+            NetworkDestinationPolicy.isAllowedMediaRequest(rawUrl, scope)
+        } else {
+            NetworkDestinationPolicy.isAllowedHttpsRequest(rawUrl, scope)
+        }
+        if (!allowed) {
             throw IOException("The network destination is not allowed.")
         }
         // Application interceptors run once for an OkHttp call; carrying the scope in the request
         // tag makes it available to every network-interceptor invocation during redirect handling.
-        val scopedRequest = if (request.tag(NetworkDestinationPolicy.RequestScope::class.java) == null) {
-            request.newBuilder()
-                .tag(NetworkDestinationPolicy.RequestScope::class.java, scope)
-                .build()
-        } else {
-            request
-        }
+        val scopedRequest = request.newBuilder()
+            .removeHeader(NetworkDestinationPolicy.M3U_HTTP_ALLOW_HEADER)
+            .tag(NetworkDestinationPolicy.RequestScope::class.java, scope)
+            .build()
         return NetworkDestinationPolicy.withDnsScope(scope) {
             chain.proceed(scopedRequest)
         }
@@ -52,6 +66,7 @@ class SafeNetworkRequestInterceptor(
 /** Validates redirects; cross-origin hops are only possible to public HTTPS for media clients. */
 class SafeNetworkRedirectInterceptor(
     private val allowPublicCrossOriginRedirects: Boolean = false,
+    private val allowM3uHttpStreams: Boolean = false,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -61,15 +76,24 @@ class SafeNetworkRedirectInterceptor(
                 request.url.toString().takeIf(NetworkDestinationPolicy::isTrustedOrigin),
                 allowPublicCrossOriginRedirects,
             )
-        if (!NetworkDestinationPolicy.isAllowedHttpsRequest(request.url.toString(), scope)) {
+        val mediaScope = allowM3uHttpStreams && scope?.allowHttpM3uStreams == true
+        val allowedCurrent = if (mediaScope) {
+            NetworkDestinationPolicy.isAllowedMediaRequest(request.url.toString(), scope)
+        } else {
+            NetworkDestinationPolicy.isAllowedHttpsRequest(request.url.toString(), scope)
+        }
+        if (!allowedCurrent) {
             throw IOException("The network destination is not allowed.")
         }
         val response = chain.proceed(request)
         if (!response.isRedirect) return response
         val location = response.header("Location")
         val destination = location?.let(request.url::resolve)
-        val permitted = destination != null &&
+        val permitted = destination != null && if (mediaScope) {
+            NetworkDestinationPolicy.isAllowedMediaRequest(destination.toString(), scope)
+        } else {
             NetworkDestinationPolicy.isAllowedRedirect(destination.toString(), scope)
+        }
         if (!permitted) {
             response.close()
             throw IOException("The network redirect destination is not allowed.")

@@ -32,7 +32,7 @@ class M3uParserTest {
     }
 
     @Test
-    fun `rejects HTTP local file and userinfo stream URLs`() {
+    fun `accepts safe HTTP streams but rejects local file and userinfo URLs`() {
         val playlist = """
             #EXTM3U
             #EXTINF:-1,HTTP stream
@@ -45,9 +45,13 @@ class M3uParserTest {
             https://example.com/good.m3u8
         """.trimIndent()
         val result = M3uParser.parse(playlist, sourceId = 1)
-        assertThat(result.channels).hasSize(1)
-        assertThat(result.channels.single().streamUrl).isEqualTo("https://example.com/good.m3u8")
-        assertThat(result.skippedEntries).isEqualTo(3)
+        assertThat(result.channels).hasSize(2)
+        assertThat(result.channels.map { it.streamUrl }).containsExactly(
+            "http://example.com/live.m3u8",
+            "https://example.com/good.m3u8",
+        ).inOrder()
+        assertThat(result.skippedEntries).isEqualTo(2)
+        assertThat(result.httpStreamCount).isEqualTo(1)
     }
 
     @Test

@@ -49,6 +49,7 @@
     <string name="guide_loading_channels">A carregar os seus canais</string>
     <string name="guide_fetching_desc">A obter a lista de canais e o guia do seu fornecedor. Um fornecedor com muitos canais pode demorar alguns minutos na primeira vez.</string>
     <string name="guide_building_desc">A criar o seu guia a partir dos canais guardados neste dispositivo. Com um fornecedor grande, isto demora um pouco — vai aparecer em breve.</string>
+    <string name="m3u_import_summary">M3U: %1$d canais importados; %2$d entradas inválidas ignoradas. %3$d transmissões usam HTTP e não estão encriptadas.</string>
     <string name="guide_no_favourites_title">Ainda sem favoritos</string>
     <string name="guide_no_favourites_desc">Prima a estrela em qualquer canal e ele aparece aqui.</string>
     <string name="guide_no_channels_title">Ainda sem canais</string>
