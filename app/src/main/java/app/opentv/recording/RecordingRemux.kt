@@ -18,7 +18,6 @@ import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.TransformationRequest
 import androidx.media3.transformer.Transformer
 import app.opentv.core.ServiceLocator
 import app.opentv.data.model.Recording
@@ -187,10 +186,6 @@ object RecordingRemux {
         tracks: Tracks,
     ): Boolean = withContext(Dispatchers.Main.immediate) {
         suspendCancellableCoroutine { continuation ->
-            val request = TransformationRequest.Builder()
-                .setVideoMimeType(tracks.video)
-                .apply { tracks.audio?.let { setAudioMimeType(it) } }
-                .build()
             val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(input)))
                 .setRemoveAudio(tracks.audio == null)
                 .build()
@@ -220,7 +215,8 @@ object RecordingRemux {
             val transformer = try {
                 Transformer.Builder(context)
                     .setLooper(Looper.getMainLooper())
-                    .setTransformationRequest(request)
+                    .setVideoMimeType(tracks.video)
+                    .apply { tracks.audio?.let { setAudioMimeType(it) } }
                     .addListener(listener)
                     .build()
             } catch (t: Throwable) {

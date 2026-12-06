@@ -16,8 +16,8 @@ val releaseKeyPassword = providers.environmentVariable("KEY_PASSWORD").orNull
 val releaseCertificateSha256 = providers.environmentVariable("RELEASE_CERT_SHA256").orNull
     ?.trim()
     ?.lowercase()
-val fullTvVersionName = "0.11.53"
-val fullTvVersionCode = 65
+val fullTvVersionName = "0.11.54"
+val fullTvVersionCode = 66
 val hasReleaseSigning = releaseKeystorePath?.let { it.isNotBlank() && file(it).isFile } == true &&
     !releaseKeystorePassword.isNullOrBlank() &&
     !releaseKeyAlias.isNullOrBlank() &&
@@ -31,7 +31,17 @@ dependencyLocking {
 
 // OSV advisories found old versions in the shipped Android graph and AGP's
 // project-local test-platform configurations. Keep both APK and build classpaths patched.
+val androidGuavaConfigurations = setOf(
+    "debugAndroidTestCompileClasspath",
+    "debugAndroidTestRuntimeClasspath",
+    "debugCompileClasspath",
+    "debugRuntimeClasspath",
+    "releaseCompileClasspath",
+    "releaseRuntimeClasspath",
+)
+
 configurations.configureEach {
+    val configurationName = name
     resolutionStrategy.eachDependency {
         when {
             requested.group == "io.netty" && requested.version?.startsWith("4.1.") == true -> {
@@ -48,7 +58,13 @@ configurations.configureEach {
                 because("Resolve GHSA-7r82-7xv7-xcpj; Apache fixed it in 4.5.13")
             }
             requested.group == "com.google.guava" && requested.name == "guava" -> {
-                val flavor = if (requested.version?.endsWith("-jre") == true) "jre" else "android"
+                val flavor = if (configurationName in androidGuavaConfigurations) {
+                    "android"
+                } else if (requested.version?.endsWith("-jre") == true) {
+                    "jre"
+                } else {
+                    "android"
+                }
                 useVersion("33.7.2-$flavor")
                 because("Resolve GHSA-xxph-c9ww-hj94")
             }
@@ -106,7 +122,7 @@ tasks.configureEach {
 
 android {
     namespace = "app.opentv"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.fulltv"
